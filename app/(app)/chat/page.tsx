@@ -6,17 +6,14 @@ import Link from "next/link";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { ChatLayout } from "@/components/chat/ChatLayout";
 import { ContactsList } from "@/components/chat/ContactsList";
-import { AddContactModal } from "@/components/chat/AddContactModal";
 import { NewConversationModal } from "@/components/chat/NewConversationModal";
 import { MessageList } from "@/components/chat/MessageList";
 import { MessageInput } from "@/components/chat/MessageInput";
-import { VideoCall } from "@/components/chat/VideoCall";
 import { NotificationPrompt } from "@/components/notifications/NotificationPrompt";
 import { useAuth } from "@/providers/AuthProvider";
 import { Avatar } from "@/components/ui/Avatar";
 import { useChats } from "@/hooks/useChats";
 import { useUsers } from "@/hooks/useUsers";
-import { useContacts } from "@/hooks/useContacts";
 import { useMessages } from "@/hooks/useMessages";
 
 function ChatPageContent() {
@@ -33,13 +30,11 @@ function ChatPageContent() {
     markChatAsRead,
     deleteChat,
   } = useChats(user ?? null);
-  const { contactIds, loading: contactsLoading, addContact, lookupByEmail } = useContacts(user?.uid ?? null);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
   const [selectedOtherUserId, setSelectedOtherUserId] = useState<string | null>(null);
-  const [addContactOpen, setAddContactOpen] = useState(false);
   const [newConversationOpen, setNewConversationOpen] = useState(false);
 
-  const { messages, loading: messagesLoading, error, sendMessage } = useMessages(user ?? null, selectedChatId);
+  const { messages, error, sendMessage } = useMessages(user ?? null, selectedChatId);
 
   useEffect(() => {
     const chatFromUrl = searchParams.get("chat");
@@ -60,7 +55,7 @@ function ChatPageContent() {
   const otherUser = users.find((u) => u.id === otherParticipantId);
   const displayName = otherUser?.displayName || otherUser?.email || "Contato";
 
-  const handleSelectContact = async (otherUserId: string) => {
+  const handleStartConversation = async (otherUserId: string) => {
     try {
       const chatId = await getOrCreateChat(otherUserId);
       setSelectedChatId(chatId);
@@ -71,10 +66,11 @@ function ChatPageContent() {
   };
 
   const handleStartChatByEmail = async (email: string): Promise<{ ok: boolean; error?: string }> => {
-    const found = await lookupByEmail(email);
+    const normalizedEmail = email.trim().toLowerCase();
+    const found = users.find((u) => u.email.trim().toLowerCase() === normalizedEmail);
     if (!found) return { ok: false, error: "Usuário não encontrado" };
     if (found.id === user?.uid) return { ok: false, error: "Você não pode enviar mensagem para si mesmo" };
-    await handleSelectContact(found.id);
+    await handleStartConversation(found.id);
     return { ok: true };
   };
 
@@ -165,20 +161,12 @@ function ChatPageContent() {
             <ContactsList
               chats={chats}
               users={users}
-              contactIds={contactIds}
               currentUserId={user?.uid ?? ""}
               selectedChatId={selectedChatId}
               onSelectChat={handleSelectChat}
-              onSelectContact={handleSelectContact}
               onDeleteChat={handleDeleteChat}
-              onOpenAddContact={() => setAddContactOpen(true)}
               onOpenNewConversation={() => setNewConversationOpen(true)}
-              loading={chatsLoading || usersLoading || contactsLoading}
-            />
-            <AddContactModal
-              isOpen={addContactOpen}
-              onClose={() => setAddContactOpen(false)}
-              onAdd={addContact}
+              loading={chatsLoading || usersLoading}
             />
             <NewConversationModal
               isOpen={newConversationOpen}
@@ -222,14 +210,6 @@ function ChatPageContent() {
                   <h2 className="flex-1 text-lg font-semibold text-white truncate min-w-0">
                     {displayName}
                   </h2>
-                  {selectedChatId && user?.uid && otherParticipantId && (
-                    <VideoCall
-                      chatId={selectedChatId}
-                      currentUserId={user.uid}
-                      otherUserId={otherParticipantId}
-                      otherUserLabel={displayName}
-                    />
-                  )}
                 </div>
               }
               input={<MessageInput onSend={handleSendMessage} disabled={!selectedChatId || !user} />}

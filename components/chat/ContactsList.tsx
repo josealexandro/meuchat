@@ -9,13 +9,10 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 interface ContactsListProps {
   chats: Chat[];
   users: AppUser[];
-  contactIds: Set<string>;
   currentUserId: string;
   selectedChatId: string | null;
   onSelectChat: (chatId: string) => void;
-  onSelectContact: (otherUserId: string) => Promise<void>;
   onDeleteChat: (chatId: string) => Promise<void>;
-  onOpenAddContact: () => void;
   onOpenNewConversation: () => void;
   loading?: boolean;
 }
@@ -27,13 +24,10 @@ function getOtherParticipant(chat: Chat, currentUserId: string): string {
 export function ContactsList({
   chats,
   users,
-  contactIds,
   currentUserId,
   selectedChatId,
   onSelectChat,
-  onSelectContact,
   onDeleteChat,
-  onOpenAddContact,
   onOpenNewConversation,
   loading,
 }: ContactsListProps) {
@@ -57,13 +51,6 @@ export function ContactsList({
     return u?.displayName || u?.email || "Contato";
   };
 
-  const chatUserIds = new Set(
-    chats.flatMap((c) => c.participants.filter((p) => p !== currentUserId))
-  );
-  const usersWithoutChat = users.filter(
-    (u) => contactIds.has(u.id) && !chatUserIds.has(u.id)
-  );
-
   const handleConfirmDelete = async () => {
     if (!confirmDeleteChatId) return;
     setDeletingChatId(confirmDeleteChatId);
@@ -85,7 +72,6 @@ export function ContactsList({
         </div>
       ) : (
         <>
-          {/* Lista baseada só em conversas (chats no Firestore), não em contatos */}
           <div className="p-2">
             <div className="flex items-center justify-between px-3 py-1">
               <p className="text-xs font-medium text-white/60 uppercase tracking-wider">
@@ -98,7 +84,7 @@ export function ContactsList({
                 + Nova conversa
               </button>
             </div>
-          {chats.length > 0 && chats.map((chat) => {
+            {chats.length > 0 ? chats.map((chat) => {
                 const otherUserId = getOtherParticipant(chat, currentUserId);
                 const otherUser = users.find((u) => u.id === otherUserId);
                 const name = getUserName(otherUserId);
@@ -173,51 +159,12 @@ export function ContactsList({
                     </div>
                   </div>
                 );
-              })}
+              }) : (
+                <div className="px-3 py-6 text-center text-sm text-white/60">
+                  Nenhuma conversa ainda. Use &quot;Nova conversa&quot; para chamar por e-mail.
+                </div>
+              )}
           </div>
-
-          <div className="p-2 border-t border-white/20">
-            <div className="flex items-center justify-between px-3 py-1">
-              <p className="text-xs font-medium text-white/60 uppercase tracking-wider">
-                Contatos
-              </p>
-              <button
-                onClick={onOpenAddContact}
-                className="text-xs font-medium text-accent-400 hover:text-accent-300 touch-manipulation"
-              >
-                + Adicionar
-              </button>
-            </div>
-            {usersWithoutChat.length > 0 ? (
-              usersWithoutChat.map((u) => (
-                <button
-                  key={u.id}
-                  onClick={() => onSelectContact(u.id)}
-                  className="w-full text-left px-3 py-3 sm:py-2.5 rounded-lg text-sm transition-colors hover:bg-white/10 active:bg-white/15 text-white touch-manipulation flex items-center gap-3"
-                >
-                  <Avatar
-                    photoURL={u.photoURL ?? null}
-                    displayName={u.displayName ?? null}
-                    email={u.email ?? ""}
-                    size="sm"
-                  />
-                  <span className="font-medium truncate">
-                    {u.displayName || u.email || "Contato"}
-                  </span>
-                </button>
-              ))
-            ) : (
-              <p className="px-3 py-2 text-xs text-white/50">
-                Adicione pelo e-mail para acesso rápido, ou use Nova conversa.
-              </p>
-            )}
-          </div>
-
-          {chats.length === 0 && contactIds.size === 0 && (
-            <div className="p-4 text-center text-white/70 text-sm">
-              Clique em &quot;Nova conversa&quot; e digite o e-mail de quem quer chamar.
-            </div>
-          )}
         </>
       )}
 
