@@ -1,6 +1,6 @@
 import { initializeApp, getApps, type FirebaseApp } from "firebase/app";
 import { getAuth, type Auth } from "firebase/auth";
-import { getFirestore, type Firestore } from "firebase/firestore";
+import { getFirestore, initializeFirestore, type Firestore } from "firebase/firestore";
 import { getStorage, type FirebaseStorage } from "firebase/storage";
 
 const firebaseConfig = {
@@ -21,6 +21,22 @@ function initializeFirebase(): FirebaseApp {
 
 const app = initializeFirebase();
 
+function initializeDb(app: FirebaseApp): Firestore {
+  // Desktop browsers and some networks/proxies can keep Firestore writes in a
+  // pending state. Auto-detect long polling is more resilient for web apps.
+  if (typeof window === "undefined") {
+    return getFirestore(app);
+  }
+
+  try {
+    return initializeFirestore(app, {
+      experimentalAutoDetectLongPolling: true,
+    });
+  } catch {
+    return getFirestore(app);
+  }
+}
+
 if (
   typeof window !== "undefined" &&
   process.env.NODE_ENV === "development" &&
@@ -32,6 +48,6 @@ if (
 }
 
 export const auth: Auth = getAuth(app);
-export const db: Firestore = getFirestore(app);
+export const db: Firestore = initializeDb(app);
 export const storage: FirebaseStorage = getStorage(app);
 export default app;
