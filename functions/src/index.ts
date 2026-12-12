@@ -4,6 +4,27 @@ import * as admin from "firebase-admin";
 admin.initializeApp();
 const db = admin.firestore();
 
+function collectRecipientTokens(userData: FirebaseFirestore.DocumentData | undefined): string[] {
+  const tokens = new Set<string>();
+
+  const primaryToken = userData?.fcmToken;
+  if (typeof primaryToken === "string" && primaryToken) {
+    tokens.add(primaryToken);
+  }
+
+  const tokensByDevice = userData?.fcmTokensByDevice;
+  if (tokensByDevice && typeof tokensByDevice === "object") {
+    for (const value of Object.values(tokensByDevice)) {
+      const token = (value as { token?: unknown })?.token;
+      if (typeof token === "string" && token) {
+        tokens.add(token);
+      }
+    }
+  }
+
+  return Array.from(tokens);
+}
+
 /**
  * Sends a push notification to the recipient when a new message is created.
  * Triggered when a document is created in chats/{chatId}/messages/{messageId}
@@ -37,15 +58,14 @@ export const onNewMessage = functions.firestore
       }
 
       const userSnap = await db.collection("users").doc(recipientId).get();
-      const fcmToken = userSnap.data()?.fcmToken as string | undefined;
-      if (!fcmToken) {
+      const tokens = collectRecipientTokens(userSnap.data());
+      if (tokens.length === 0) {
         functions.logger.info("Recipient has no fcmToken", { recipientId });
         return;
       }
 
       const body = text.length > 100 ? text.slice(0, 97) + "..." : text;
-      await admin.messaging().send({
-        token: fcmToken,
+      const messagePayload = {
         data: {
           title: senderName,
           body,
@@ -67,8 +87,21 @@ export const onNewMessage = functions.firestore
             link: chatId ? `/chat?chat=${encodeURIComponent(chatId)}` : "/chat",
           },
         },
-      });
-      functions.logger.info("Push sent", { recipientId, chatId });
+      };
+
+      if (tokens.length === 1) {
+        await admin.messaging().send({
+          token: tokens[0],
+          ...messagePayload,
+        });
+      } else {
+        await admin.messaging().sendEachForMulticast({
+          tokens,
+          ...messagePayload,
+        });
+      }
+
+      functions.logger.info("Push sent", { recipientId, chatId, tokenCount: tokens.length });
     } catch (err) {
       functions.logger.error("onNewMessage failed", err);
       throw err;

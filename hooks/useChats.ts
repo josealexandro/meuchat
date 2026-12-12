@@ -12,19 +12,19 @@ import {
   getDoc,
   setDoc,
   serverTimestamp,
-  updateDoc,
   writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { FIRESTORE_COLLECTIONS } from "@/lib/constants";
+import { auditFirestoreEvent } from "@/lib/firestore-audit";
 import { getChatId } from "@/lib/chat-utils";
 import type { Chat } from "@/types/chat";
 import type { User } from "firebase/auth";
 
-function isDocNotFound(err: unknown): boolean {
-  const msg = String((err as { message?: string })?.message ?? "");
-  const code = (err as { code?: string })?.code ?? "";
-  return code === "not-found" || msg.includes("No document to update");
+function isMissingIndexError(err: unknown): boolean {
+  const msg = String((err as { message?: string })?.message ?? "").toLowerCase();
+  const code = String((err as { code?: string })?.code ?? "").toLowerCase();
+  return msg.includes("index") || code.includes("failed-precondition");
 }
 
 export function useChats(user: User | null) {
@@ -47,6 +47,14 @@ export function useChats(user: User | null) {
       orderBy("lastMessageAt", "desc")
     );
 
+    auditFirestoreEvent({
+      kind: "listener",
+      source: "useChats",
+      operation: "chatsSnapshot",
+      phase: "subscribe",
+      metadata: { orderedByLastMessage: true },
+    });
+
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
@@ -59,40 +67,54 @@ export function useChats(user: User | null) {
         setLoading(false);
       },
       async (err: { message?: string; code?: string }) => {
+        auditFirestoreEvent({
+          kind: "listener",
+          source: "useChats",
+          operation: "chatsSnapshot",
+          phase: "error",
+          metadata: { hasCode: Boolean(err?.code) },
+        });
         setLoading(false);
-        // Índice composto pode não existir ainda; fallback abaixo carrega as conversas mesmo assim
-        if (err?.message?.includes("index")) {
+        // Só faz fallback quando o problema for índice ausente.
+        if (isMissingIndexError(err)) {
           console.warn("[useChats] Crie o índice no Firestore para melhor performance. Link no erro:", err.message);
-        } else {
-          console.error("[useChats] Erro na query de conversas:", err?.message || err);
+          try {
+            const simpleQ = query(chatsRef, where("participants", "array-contains", user.uid));
+            const snap = await getDocs(simpleQ);
+            const list: Chat[] = snap.docs.map((docSnap) => ({
+              id: docSnap.id,
+              ...docSnap.data(),
+            })) as Chat[];
+            list.sort((a, b) => {
+              const at = a.lastMessageAt?.toMillis?.() ?? 0;
+              const bt = b.lastMessageAt?.toMillis?.() ?? 0;
+              return bt - at;
+            });
+            setChats(list);
+            setChatsError(null);
+            return;
+          } catch (fallbackErr) {
+            console.error("[useChats] Fallback também falhou:", fallbackErr);
+            setChatsError("Não foi possível carregar as conversas. Verifique o console (F12).");
+            return;
+          }
         }
+
+        console.error("[useChats] Erro na query de conversas:", err?.message || err);
         setChatsError(err?.message ?? "Erro ao carregar conversas");
-        // Fallback: busca SEM orderBy (não exige índice composto) e ordena em memória
-        try {
-          const simpleQ = query(
-            chatsRef,
-            where("participants", "array-contains", user.uid)
-          );
-          const snap = await getDocs(simpleQ);
-          const list: Chat[] = snap.docs.map((docSnap) => ({
-            id: docSnap.id,
-            ...docSnap.data(),
-          })) as Chat[];
-          list.sort((a, b) => {
-            const at = a.lastMessageAt?.toMillis?.() ?? 0;
-            const bt = b.lastMessageAt?.toMillis?.() ?? 0;
-            return bt - at;
-          });
-          setChats(list);
-          setChatsError(null);
-        } catch (fallbackErr) {
-          console.error("[useChats] Fallback também falhou:", fallbackErr);
-          setChatsError("Não foi possível carregar as conversas. Verifique o console (F12).");
-        }
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      auditFirestoreEvent({
+        kind: "listener",
+        source: "useChats",
+        operation: "chatsSnapshot",
+        phase: "unsubscribe",
+        metadata: { orderedByLastMessage: true },
+      });
+      unsubscribe();
+    };
   }, [user?.uid]);
 
   const getOrCreateChat = async (otherUserId: string): Promise<string> => {
@@ -105,29 +127,38 @@ export function useChats(user: User | null) {
     if (existingSnap.exists()) return chatId;
 
     const participants = [user.uid, otherUserId].sort();
-    await setDoc(chatRef, {
-      participants,
-      createdAt: serverTimestamp(),
-      lastMessageAt: serverTimestamp(),
+    auditFirestoreEvent({
+      kind: "write",
+      source: "useChats",
+      operation: "createChat",
+      phase: "start",
+      metadata: { isNewChat: true, writesPlanned: 1 },
     });
-
-    return chatId;
-  };
-
-  const updateChatLastMessage = async (
-    chatId: string,
-    lastMessage: string
-  ) => {
     try {
-      const chatRef = doc(db, FIRESTORE_COLLECTIONS.CHATS, chatId);
-      await updateDoc(chatRef, {
-        lastMessage,
+      await setDoc(chatRef, {
+        participants,
+        createdAt: serverTimestamp(),
         lastMessageAt: serverTimestamp(),
       });
-    } catch (err: unknown) {
-      if (isDocNotFound(err)) return;
-      throw err;
+      auditFirestoreEvent({
+        kind: "write",
+        source: "useChats",
+        operation: "createChat",
+        phase: "success",
+        metadata: { isNewChat: true, writesCommitted: 1 },
+      });
+    } catch (error) {
+      auditFirestoreEvent({
+        kind: "write",
+        source: "useChats",
+        operation: "createChat",
+        phase: "error",
+        metadata: { isNewChat: true, writesPlanned: 1 },
+      });
+      throw error;
     }
+
+    return chatId;
   };
 
   /** Apaga a conversa e todas as mensagens. O contato continua na lista (não remove de contacts). */
@@ -141,16 +172,50 @@ export function useChats(user: User | null) {
     );
     const snapshot = await getDocs(messagesRef);
     const BATCH_SIZE = 500;
-    for (let i = 0; i < snapshot.docs.length; i += BATCH_SIZE) {
-      const batch = writeBatch(db);
-      const chunk = snapshot.docs.slice(i, i + BATCH_SIZE);
-      chunk.forEach((d) => batch.delete(d.ref));
-      await batch.commit();
+    auditFirestoreEvent({
+      kind: "write",
+      source: "useChats",
+      operation: "deleteChat",
+      phase: "start",
+      metadata: {
+        messageDocsToDelete: snapshot.docs.length,
+        batchSize: BATCH_SIZE,
+      },
+    });
+    try {
+      for (let i = 0; i < snapshot.docs.length; i += BATCH_SIZE) {
+        const batch = writeBatch(db);
+        const chunk = snapshot.docs.slice(i, i + BATCH_SIZE);
+        chunk.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+      const chatRef = doc(db, FIRESTORE_COLLECTIONS.CHATS, chatId);
+      const finalBatch = writeBatch(db);
+      finalBatch.delete(chatRef);
+      await finalBatch.commit();
+      auditFirestoreEvent({
+        kind: "write",
+        source: "useChats",
+        operation: "deleteChat",
+        phase: "success",
+        metadata: {
+          deletedMessages: snapshot.docs.length,
+          totalWrites: snapshot.docs.length + 1,
+        },
+      });
+    } catch (error) {
+      auditFirestoreEvent({
+        kind: "write",
+        source: "useChats",
+        operation: "deleteChat",
+        phase: "error",
+        metadata: {
+          messageDocsToDelete: snapshot.docs.length,
+          batchSize: BATCH_SIZE,
+        },
+      });
+      throw error;
     }
-    const chatRef = doc(db, FIRESTORE_COLLECTIONS.CHATS, chatId);
-    const finalBatch = writeBatch(db);
-    finalBatch.delete(chatRef);
-    await finalBatch.commit();
   };
 
   return {
@@ -158,7 +223,6 @@ export function useChats(user: User | null) {
     loading,
     chatsError,
     getOrCreateChat,
-    updateChatLastMessage,
     deleteChat,
   };
 }

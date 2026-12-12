@@ -3,19 +3,24 @@
 import { useState, useEffect } from "react";
 import {
   collection,
+  doc,
   query,
+  limit,
   orderBy,
   onSnapshot,
-  addDoc,
   serverTimestamp,
+  writeBatch,
   type DocumentData,
   type QueryDocumentSnapshot,
   type QuerySnapshot,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { FIRESTORE_COLLECTIONS } from "@/lib/constants";
+import { auditFirestoreEvent } from "@/lib/firestore-audit";
 import type { Message } from "@/types/message";
 import type { User } from "firebase/auth";
+
+const INITIAL_MESSAGES_LIMIT = 50;
 
 export function useMessages(user: User | null, chatId: string | null) {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -39,26 +44,56 @@ export function useMessages(user: User | null, chatId: string | null) {
       chatId,
       FIRESTORE_COLLECTIONS.MESSAGES
     );
-    const q = query(messagesRef, orderBy("createdAt", "asc"));
+    const q = query(
+      messagesRef,
+      orderBy("createdAt", "desc"),
+      limit(INITIAL_MESSAGES_LIMIT)
+    );
+
+    auditFirestoreEvent({
+      kind: "listener",
+      source: "useMessages",
+      operation: "messagesSnapshot",
+      phase: "subscribe",
+      metadata: { hasChat: true, limit: INITIAL_MESSAGES_LIMIT },
+    });
 
     const unsubscribe = onSnapshot(
       q,
       (snapshot: QuerySnapshot<DocumentData>) => {
-        const msgs: Message[] = snapshot.docs.map((messageDoc: QueryDocumentSnapshot<DocumentData>) => ({
-          id: messageDoc.id,
-          ...messageDoc.data(),
-        })) as Message[];
+        const msgs: Message[] = snapshot.docs
+          .map((messageDoc: QueryDocumentSnapshot<DocumentData>) => ({
+            id: messageDoc.id,
+            ...messageDoc.data(),
+          }))
+          .reverse() as Message[];
         setMessages(msgs);
         setLoading(false);
         setError(null);
       },
       (err: Error) => {
+        auditFirestoreEvent({
+          kind: "listener",
+          source: "useMessages",
+          operation: "messagesSnapshot",
+          phase: "error",
+          metadata: { hasChat: true },
+        });
         setError(err.message);
         setLoading(false);
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      auditFirestoreEvent({
+        kind: "listener",
+        source: "useMessages",
+        operation: "messagesSnapshot",
+        phase: "unsubscribe",
+        metadata: { hasChat: true },
+      });
+      unsubscribe();
+    };
   }, [user?.uid, chatId]);
 
   const sendMessage = async (text: string) => {
@@ -68,15 +103,22 @@ export function useMessages(user: User | null, chatId: string | null) {
       throw new Error(msg);
     }
 
-    const messagesRef = collection(
-      db,
-      FIRESTORE_COLLECTIONS.CHATS,
-      chatId,
-      FIRESTORE_COLLECTIONS.MESSAGES
-    );
+    const messagesRef = collection(db, FIRESTORE_COLLECTIONS.CHATS, chatId, FIRESTORE_COLLECTIONS.MESSAGES);
+    const messageRef = doc(messagesRef);
+    const chatRef = doc(db, FIRESTORE_COLLECTIONS.CHATS, chatId);
+    const batch = writeBatch(db);
+
     try {
       setError(null);
-      await addDoc(messagesRef, {
+      auditFirestoreEvent({
+        kind: "write",
+        source: "useMessages",
+        operation: "sendMessageBatch",
+        phase: "start",
+        metadata: { writesPlanned: 2 },
+      });
+
+      batch.set(messageRef, {
         text,
         userId: user.uid,
         userEmail: user.email ?? "",
@@ -84,9 +126,33 @@ export function useMessages(user: User | null, chatId: string | null) {
         createdAt: serverTimestamp(),
         createdAtMs: Date.now(),
       });
+      batch.set(
+        chatRef,
+        {
+          lastMessage: text,
+          lastMessageAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      await batch.commit();
+
+      auditFirestoreEvent({
+        kind: "write",
+        source: "useMessages",
+        operation: "sendMessageBatch",
+        phase: "success",
+        metadata: { writesCommitted: 2 },
+      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Erro ao enviar mensagem";
       setError(msg);
+      auditFirestoreEvent({
+        kind: "write",
+        source: "useMessages",
+        operation: "sendMessageBatch",
+        phase: "error",
+        metadata: { writesPlanned: 2 },
+      });
       throw err;
     }
   };

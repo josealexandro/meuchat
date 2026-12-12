@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
@@ -19,18 +19,31 @@ import { useMessages } from "@/hooks/useMessages";
 function ChatPageContent() {
   const searchParams = useSearchParams();
   const { user, signOut } = useAuth();
-  const { users, loading: usersLoading } = useUsers(user?.uid ?? null);
   const {
     chats,
     loading: chatsLoading,
     chatsError,
     getOrCreateChat,
-    updateChatLastMessage,
     deleteChat,
   } = useChats(user ?? null);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
   const [selectedOtherUserId, setSelectedOtherUserId] = useState<string | null>(null);
   const [newConversationOpen, setNewConversationOpen] = useState(false);
+
+  const participantIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const chat of chats) {
+      for (const participantId of chat.participants) {
+        if (participantId && participantId !== user?.uid) ids.add(participantId);
+      }
+    }
+    if (selectedOtherUserId && selectedOtherUserId !== user?.uid) {
+      ids.add(selectedOtherUserId);
+    }
+    return Array.from(ids).sort();
+  }, [chats, selectedOtherUserId, user?.uid]);
+
+  const { users, loading: usersLoading, lookupByEmail } = useUsers(user?.uid ?? null, participantIds);
 
   const { messages, error, sendMessage } = useMessages(user ?? null, selectedChatId);
 
@@ -59,8 +72,7 @@ function ChatPageContent() {
   };
 
   const handleStartChatByEmail = async (email: string): Promise<{ ok: boolean; error?: string }> => {
-    const normalizedEmail = email.trim().toLowerCase();
-    const found = users.find((u) => u.email.trim().toLowerCase() === normalizedEmail);
+    const found = await lookupByEmail(email);
     if (!found) return { ok: false, error: "Usuário não encontrado" };
     if (found.id === user?.uid) return { ok: false, error: "Você não pode enviar mensagem para si mesmo" };
     await handleStartConversation(found.id);
@@ -90,13 +102,6 @@ function ChatPageContent() {
       await sendMessage(text);
     } catch (err) {
       console.error("Erro ao enviar mensagem:", err);
-      return;
-    }
-    if (!selectedChatId) return;
-    try {
-      await updateChatLastMessage(selectedChatId, text);
-    } catch (err) {
-      console.error("Erro ao atualizar lastMessage:", err);
     }
   };
 

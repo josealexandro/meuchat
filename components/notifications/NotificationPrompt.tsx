@@ -1,10 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { doc, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { FIRESTORE_COLLECTIONS } from "@/lib/constants";
 import { getFCMToken } from "@/lib/firebase-messaging";
+import { auditFirestoreEvent } from "@/lib/firestore-audit";
+import { syncNotificationToken } from "@/lib/notification-token-sync";
 import { useAuth } from "@/providers/AuthProvider";
 
 const DISMISS_KEY = "notification-prompt-dismissed";
@@ -43,13 +42,19 @@ export function NotificationPrompt() {
       }
       const result = await getFCMToken();
       if (result.ok) {
-        const userRef = doc(db, FIRESTORE_COLLECTIONS.USERS, user.uid);
-        await setDoc(userRef, { fcmToken: result.token, fcmTokenUpdatedAt: new Date() }, { merge: true });
+        await syncNotificationToken(user.uid, result.token, "NotificationPrompt");
         setHidden(true);
       } else {
         setError(result.error);
       }
     } catch (err) {
+      auditFirestoreEvent({
+        kind: "write",
+        source: "NotificationPrompt",
+        operation: "syncNotificationToken",
+        phase: "error",
+        metadata: { requestedPermission: true },
+      });
       setError(err instanceof Error ? err.message : "Erro ao ativar");
     } finally {
       setLoading(false);
