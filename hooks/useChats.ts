@@ -14,7 +14,6 @@ import {
   serverTimestamp,
   updateDoc,
   writeBatch,
-  increment,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { FIRESTORE_COLLECTIONS } from "@/lib/constants";
@@ -110,7 +109,6 @@ export function useChats(user: User | null) {
       participants,
       createdAt: serverTimestamp(),
       lastMessageAt: serverTimestamp(),
-      unread: { [user.uid]: 0, [otherUserId]: 0 },
     });
 
     return chatId;
@@ -125,37 +123,6 @@ export function useChats(user: User | null) {
       await updateDoc(chatRef, {
         lastMessage,
         lastMessageAt: serverTimestamp(),
-      });
-    } catch (err: unknown) {
-      if (isDocNotFound(err)) return;
-      throw err;
-    }
-  };
-
-  /** Incrementa contador de não lidas para o outro participante (quem envia chama isso). */
-  const incrementUnreadForParticipant = async (
-    chatId: string,
-    otherUserId: string
-  ) => {
-    if (!user) return;
-    try {
-      const chatRef = doc(db, FIRESTORE_COLLECTIONS.CHATS, chatId);
-      await updateDoc(chatRef, {
-        [`unread.${otherUserId}`]: increment(1),
-      });
-    } catch (err: unknown) {
-      if (isDocNotFound(err)) return;
-      throw err;
-    }
-  };
-
-  /** Marca a conversa como lida para o usuário atual (ao abrir o chat). */
-  const markChatAsRead = async (chatId: string) => {
-    if (!user) return;
-    try {
-      const chatRef = doc(db, FIRESTORE_COLLECTIONS.CHATS, chatId);
-      await updateDoc(chatRef, {
-        [`unread.${user.uid}`]: 0,
       });
     } catch (err: unknown) {
       if (isDocNotFound(err)) return;
@@ -192,8 +159,6 @@ export function useChats(user: User | null) {
     chatsError,
     getOrCreateChat,
     updateChatLastMessage,
-    incrementUnreadForParticipant,
-    markChatAsRead,
     deleteChat,
   };
 }

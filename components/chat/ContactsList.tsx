@@ -118,11 +118,6 @@ export function ContactsList({
                           </span>
                         )}
                       </div>
-                      {(chat.unread?.[currentUserId] ?? 0) > 0 && (
-                        <span className="shrink-0 min-w-[1.25rem] h-5 px-1.5 rounded-full bg-accent-500 text-white text-xs font-medium flex items-center justify-center">
-                          {(chat.unread?.[currentUserId] ?? 0) > 99 ? "99+" : chat.unread?.[currentUserId]}
-                        </span>
-                      )}
                     </button>
                     <div className="relative flex items-center shrink-0 w-12 min-w-12" ref={isMenuOpen ? menuRef : undefined}>
                       <button

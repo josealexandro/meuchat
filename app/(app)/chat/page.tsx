@@ -26,8 +26,6 @@ function ChatPageContent() {
     chatsError,
     getOrCreateChat,
     updateChatLastMessage,
-    incrementUnreadForParticipant,
-    markChatAsRead,
     deleteChat,
   } = useChats(user ?? null);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
@@ -44,11 +42,6 @@ function ChatPageContent() {
       if (chat) setSelectedOtherUserId(chat.participants.find((p) => p !== user?.uid) ?? null);
     }
   }, [searchParams, chats, user?.uid]);
-
-  // Marcar conversa como lida ao abrir
-  useEffect(() => {
-    if (selectedChatId && user) markChatAsRead(selectedChatId);
-  }, [selectedChatId, user?.uid, markChatAsRead]);
 
   const selectedChat = chats.find((c) => c.id === selectedChatId);
   const otherParticipantId = selectedChat?.participants.find((p) => p !== user?.uid) ?? selectedOtherUserId;
@@ -99,17 +92,11 @@ function ChatPageContent() {
       console.error("Erro ao enviar mensagem:", err);
       return;
     }
-
     if (!selectedChatId) return;
     try {
       await updateChatLastMessage(selectedChatId, text);
     } catch (err) {
       console.error("Erro ao atualizar lastMessage:", err);
-    }
-    try {
-      if (otherParticipantId) await incrementUnreadForParticipant(selectedChatId, otherParticipantId);
-    } catch (err) {
-      console.error("Erro ao incrementar não lidas:", err);
     }
   };
 

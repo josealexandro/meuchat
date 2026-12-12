@@ -8,7 +8,6 @@ import {
   onSnapshot,
   addDoc,
   serverTimestamp,
-  writeBatch,
   type DocumentData,
   type QueryDocumentSnapshot,
   type QuerySnapshot,
@@ -45,25 +44,6 @@ export function useMessages(user: User | null, chatId: string | null) {
     const unsubscribe = onSnapshot(
       q,
       (snapshot: QuerySnapshot<DocumentData>) => {
-        const pendingDelivery = snapshot.docs
-          .filter((docSnap: QueryDocumentSnapshot<DocumentData>) => {
-            const data = docSnap.data() as Partial<Message> & { userId?: string; deliveredAt?: unknown };
-            return !!data.userId && data.userId !== user.uid && !data.deliveredAt;
-          })
-          .slice(0, 50);
-
-        if (pendingDelivery.length > 0) {
-          const batch = writeBatch(db);
-          const deliveredAt = serverTimestamp();
-          for (const d of pendingDelivery) {
-            batch.update(d.ref, {
-              deliveredAt,
-              [`deliveredTo.${user.uid}`]: deliveredAt,
-            });
-          }
-          batch.commit().catch(() => {});
-        }
-
         const msgs: Message[] = snapshot.docs.map((messageDoc: QueryDocumentSnapshot<DocumentData>) => ({
           id: messageDoc.id,
           ...messageDoc.data(),
@@ -102,6 +82,7 @@ export function useMessages(user: User | null, chatId: string | null) {
         userEmail: user.email ?? "",
         displayName: user.displayName ?? null,
         createdAt: serverTimestamp(),
+        createdAtMs: Date.now(),
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Erro ao enviar mensagem";

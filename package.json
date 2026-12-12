@@ -8,7 +8,6 @@
     "start": "next start",
     "lint": "eslint .",
     "icons": "node scripts/generate-png-icons.js",
-    "migrate-contacts": "node scripts/migrate-contacts.js",
     "logo-icons": "node scripts/generate-logo-icons.js"
   },
   "dependencies": {

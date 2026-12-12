@@ -25,13 +25,9 @@ export function MessageList({ messages, currentUserId }: MessageListProps) {
       ) : (
         messages.map((message) => {
           const isOwnMessage = message.userId === currentUserId;
-          const createdAtDate = message.createdAt?.toDate?.() ?? null;
-          const deliveredAtDate = message.deliveredAt?.toDate?.() ?? null;
-          const status: "pending" | "sent" | "delivered" = !createdAtDate
-            ? "pending"
-            : deliveredAtDate
-              ? "delivered"
-              : "sent";
+          const createdAtDate = message.createdAt?.toDate?.() ?? (
+            typeof message.createdAtMs === "number" ? new Date(message.createdAtMs) : null
+          );
 
           return (
             <div
@@ -66,55 +62,6 @@ export function MessageList({ messages, currentUserId }: MessageListProps) {
                         })
                       : ""}
                   </span>
-                  {isOwnMessage && (
-                    <span className="inline-flex items-center">
-                      {status === "pending" ? (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          width="12"
-                          height="12"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <circle cx="12" cy="12" r="10" />
-                          <path d="M12 6v6l4 2" />
-                        </svg>
-                      ) : status === "sent" ? (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M20 6 9 17l-5-5" />
-                        </svg>
-                      ) : (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          width="16"
-                          height="16"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M18 6 7 17l-5-5" />
-                          <path d="m22 10-7.5 7.5L13 16" />
-                        </svg>
-                      )}
-                    </span>
-                  )}
                 </div>
               </div>
             </div>

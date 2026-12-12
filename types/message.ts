@@ -7,6 +7,5 @@ export interface Message {
   userEmail: string;
   displayName?: string;
   createdAt?: Timestamp | null;
-  deliveredAt?: Timestamp | null;
-  deliveredTo?: Record<string, Timestamp>;
+  createdAtMs?: number;
 }
