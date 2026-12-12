@@ -53,6 +53,20 @@ export const onNewMessage = functions.firestore
           senderId,
           type: "message",
         },
+        webpush: {
+          headers: {
+            Urgency: "high",
+          },
+          notification: {
+            title: senderName,
+            body,
+            icon: "/icons/icon-192.png",
+            badge: "/icons/icon-192.png",
+          },
+          fcmOptions: {
+            link: chatId ? `/chat?chat=${encodeURIComponent(chatId)}` : "/chat",
+          },
+        },
       });
       functions.logger.info("Push sent", { recipientId, chatId });
     } catch (err) {
