@@ -232,7 +232,7 @@ function ChatPageContent() {
                   )}
                 </div>
               }
-              input={<MessageInput onSend={handleSendMessage} disabled={messagesLoading} />}
+              input={<MessageInput onSend={handleSendMessage} disabled={!selectedChatId || !user} />}
             >
               {error && (
                 <div className="p-3 mx-3 mt-3 rounded-lg bg-red-500/20 text-red-100 text-sm">

@@ -9,23 +9,25 @@ interface MessageInputProps {
 
 export function MessageInput({ onSend, disabled }: MessageInputProps) {
   const [text, setText] = useState("");
-  const [isSending, setIsSending] = useState(false);
 
   const handleSubmit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
       const trimmed = text.trim();
-      if (!trimmed || isSending || disabled) return;
+      if (!trimmed || disabled) return;
 
-      setIsSending(true);
+      // Clear the field immediately so a slow Firestore ack does not block
+      // the next message. Restore the text only if the send fails and the user
+      // has not typed anything new yet.
+      setText("");
       try {
         await onSend(trimmed);
-        setText("");
-      } finally {
-        setIsSending(false);
+      } catch (err) {
+        setText((current: string) => (current.trim() ? current : trimmed));
+        throw err;
       }
     },
-    [text, isSending, disabled, onSend]
+    [text, disabled, onSend]
   );
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -53,7 +55,7 @@ export function MessageInput({ onSend, disabled }: MessageInputProps) {
         />
         <button
           type="submit"
-          disabled={disabled || !text.trim() || isSending}
+          disabled={disabled || !text.trim()}
           className="shrink-0 h-[44px] min-w-[44px] px-4 rounded-xl bg-accent-500 hover:bg-accent-600 active:bg-accent-600 text-white font-medium text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-accent-500 focus:ring-offset-2 focus:ring-offset-primary-900 touch-manipulation"
         >
           Enviar

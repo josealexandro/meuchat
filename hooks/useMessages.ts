@@ -9,6 +9,9 @@ import {
   addDoc,
   serverTimestamp,
   writeBatch,
+  type DocumentData,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { FIRESTORE_COLLECTIONS } from "@/lib/constants";
@@ -41,10 +44,10 @@ export function useMessages(user: User | null, chatId: string | null) {
 
     const unsubscribe = onSnapshot(
       q,
-      (snapshot) => {
+      (snapshot: QuerySnapshot<DocumentData>) => {
         const pendingDelivery = snapshot.docs
-          .filter((d) => {
-            const data = d.data() as Partial<Message> & { userId?: string; deliveredAt?: unknown };
+          .filter((docSnap: QueryDocumentSnapshot<DocumentData>) => {
+            const data = docSnap.data() as Partial<Message> & { userId?: string; deliveredAt?: unknown };
             return !!data.userId && data.userId !== user.uid && !data.deliveredAt;
           })
           .slice(0, 50);
@@ -61,25 +64,29 @@ export function useMessages(user: User | null, chatId: string | null) {
           batch.commit().catch(() => {});
         }
 
-        const msgs: Message[] = snapshot.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
+        const msgs: Message[] = snapshot.docs.map((messageDoc: QueryDocumentSnapshot<DocumentData>) => ({
+          id: messageDoc.id,
+          ...messageDoc.data(),
         })) as Message[];
         setMessages(msgs);
         setLoading(false);
         setError(null);
       },
-      (err) => {
+      (err: Error) => {
         setError(err.message);
         setLoading(false);
       }
     );
 
     return () => unsubscribe();
-  }, [user, chatId]);
+  }, [user?.uid, chatId]);
 
   const sendMessage = async (text: string) => {
-    if (!user || !chatId) return;
+    if (!user || !chatId) {
+      const msg = "Conversa indisponível para envio";
+      setError(msg);
+      throw new Error(msg);
+    }
 
     const messagesRef = collection(
       db,
