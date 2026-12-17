@@ -4,12 +4,12 @@
 
 :root {
   --foreground: #ffffff;
-  --background: #0c4a6e;
-  --bg-gradient-from: #075985;
-  --bg-gradient-to: #0c4a6e;
-  --card-bg: rgba(7, 89, 133, 0.9);
-  --text-muted: rgba(255, 255, 255, 0.8);
-  --border-color: rgba(255, 255, 255, 0.2);
+  --background: #0b0c12;
+  --bg-gradient-from: #12131c;
+  --bg-gradient-to: #0b0c12;
+  --card-bg: rgba(26, 30, 42, 0.9);
+  --text-muted: rgba(255, 255, 255, 0.72);
+  --border-color: rgba(255, 255, 255, 0.1);
   --safe-area-top: env(safe-area-inset-top, 0px);
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --safe-area-left: env(safe-area-inset-left, 0px);
@@ -18,8 +18,18 @@
 
 body {
   color: var(--foreground);
-  background: linear-gradient(135deg, var(--bg-gradient-from) 0%, var(--bg-gradient-to) 100%);
+  background: linear-gradient(180deg, var(--bg-gradient-from) 0%, var(--bg-gradient-to) 100%);
   min-height: 100dvh;
   padding-left: var(--safe-area-left);
   padding-right: var(--safe-area-right);
+}
+
+/* Esconde a barra de rolagem da linha de filtros mantendo o scroll. */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

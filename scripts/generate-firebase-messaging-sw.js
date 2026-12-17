@@ -34,37 +34,111 @@ importScripts("https://www.gstatic.com/firebasejs/10.7.1/firebase-messaging-comp
 firebase.initializeApp(${JSON.stringify(config)});
 const messaging = firebase.messaging();
 
+// Contagem de mensagens não lidas por conversa (para agrupar como o WhatsApp).
+const PUSH_DB = "meuchat-push";
+const PUSH_STORE = "unread";
+
+function openPushDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(PUSH_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(PUSH_STORE)) db.createObjectStore(PUSH_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function bumpUnread(key) {
+  return openPushDb().then((db) => new Promise((resolve, reject) => {
+    const store = db.transaction(PUSH_STORE, "readwrite").objectStore(PUSH_STORE);
+    const getReq = store.get(key);
+    getReq.onsuccess = () => {
+      const next = (getReq.result || 0) + 1;
+      store.put(next, key);
+      resolve(next);
+    };
+    getReq.onerror = () => reject(getReq.error);
+  }));
+}
+
+function clearUnread(key) {
+  return openPushDb().then((db) => new Promise((resolve) => {
+    const tx = db.transaction(PUSH_STORE, "readwrite");
+    const store = tx.objectStore(PUSH_STORE);
+    if (key) store.delete(key);
+    else store.clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+    tx.onabort = () => resolve();
+  }));
+}
+
+function totalUnread() {
+  return openPushDb().then((db) => new Promise((resolve) => {
+    const req = db.transaction(PUSH_STORE, "readonly").objectStore(PUSH_STORE).getAll();
+    req.onsuccess = () => resolve((req.result || []).reduce((sum, value) => sum + (value || 0), 0));
+    req.onerror = () => resolve(0);
+  }));
+}
+
+function updateBadge() {
+  if (!self.navigator || !self.navigator.setAppBadge) return Promise.resolve();
+  return totalUnread().then((total) => {
+    if (total > 0) return self.navigator.setAppBadge(total);
+    return self.navigator.clearAppBadge();
+  }).catch(() => {});
+}
+
+function showChatNotification(title, body, chatId, key) {
+  self.registration.showNotification(title, {
+    body,
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    tag: "chat-" + key,
+    renotify: true,
+    data: { chatId },
+  });
+}
+
 messaging.onBackgroundMessage((payload) => {
   const d = payload.data || {};
   const title = d.title || "meuchat";
   const body = d.body || "Nova mensagem";
   const chatId = d.chatId || "";
-  self.registration.showNotification(title, {
-    body,
-    icon: "/icons/icon-192.png",
-    badge: "/icons/icon-192.png",
-    data: { chatId },
-  });
+  const key = chatId || "geral";
+
+  bumpUnread(key)
+    .then((count) => {
+      showChatNotification(title, count > 1 ? count + " novas mensagens" : body, chatId, key);
+      return updateBadge();
+    })
+    .catch(() => showChatNotification(title, body, chatId, key));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const chatId = event.notification.data?.chatId || "";
+  const data = event.notification.data || {};
+  const chatId = data.chatId || "";
   const path = chatId ? "/chat?chat=" + encodeURIComponent(chatId) : "/chat";
   const url = new URL(path, self.location.origin).href;
 
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if (client.url.startsWith(self.location.origin) && "focus" in client) {
-          client.navigate(url);
-          return client.focus();
+    clearUnread(chatId || "geral")
+      .then(() => updateBadge())
+      .then(() => self.clients.matchAll({ type: "window", includeUncontrolled: true }))
+      .then((clientList) => {
+        for (const client of clientList) {
+          if (client.url.startsWith(self.location.origin) && "focus" in client) {
+            client.navigate(url);
+            return client.focus();
+          }
         }
-      }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(url);
-      }
-    })
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(url);
+        }
+      })
   );
 });
 `;
