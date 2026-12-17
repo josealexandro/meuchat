@@ -1,12 +1,21 @@
 // @ts-check
+const fs = require("fs");
+const path = require("path");
+
+// Gerado antes do `next build`. Em produção o sw.js do Workbox importa este
+// arquivo no mesmo escopo. Precacheá-lo não executa o Firebase e ainda pode
+// servir uma cópia velha.
+const hasMessagingSw = fs.existsSync(path.join(__dirname, "public", "firebase-messaging-sw.js"));
+
 const withPWA = require("@ducanh2912/next-pwa").default({
   dest: "public",
   disable: process.env.NODE_ENV === "development",
   cacheOnFrontEndNav: true,
   cacheStartUrl: true,
   reloadOnOnline: true,
+  publicExcludes: ["!noprecache/**/*", "!firebase-messaging-sw.js"],
   workboxOptions: {
-    // Não cachear o SW do FCM para que atualizações do push sempre usem a versão nova
+    importScripts: hasMessagingSw ? ["/firebase-messaging-sw.js"] : [],
     exclude: [/firebase-messaging-sw\.js$/],
     runtimeCaching: [
       {

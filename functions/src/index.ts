@@ -65,6 +65,9 @@ export const onNewMessage = functions.firestore
       }
 
       const body = text.length > 100 ? text.slice(0, 97) + "..." : text;
+      // Só `data`. O worker chama showNotification em onBackgroundMessage.
+      // `webpush.notification` faz o SDK exibir sozinho (e ignora o handler),
+      // e ícone relativo nesse campo é rejeitado pelo FCM.
       const messagePayload = {
         data: {
           title: senderName,
@@ -76,15 +79,6 @@ export const onNewMessage = functions.firestore
         webpush: {
           headers: {
             Urgency: "high",
-          },
-          notification: {
-            title: senderName,
-            body,
-            icon: "/icons/icon-192.png",
-            badge: "/icons/icon-192.png",
-          },
-          fcmOptions: {
-            link: chatId ? `/chat?chat=${encodeURIComponent(chatId)}` : "/chat",
           },
         },
       };

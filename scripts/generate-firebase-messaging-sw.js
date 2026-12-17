@@ -1,6 +1,10 @@
 /**
  * Generates public/firebase-messaging-sw.js with Firebase config.
  * Run before build so the service worker has the correct config.
+ *
+ * Produção: /sw.js (Workbox) carrega este arquivo com importScripts.
+ * Não registre os dois com escopo /. O navegador só mantém um worker por escopo.
+ * Desenvolvimento: o PWA fica desligado e a página registra este arquivo sozinho.
  */
 const fs = require("fs");
 const path = require("path");

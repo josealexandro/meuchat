@@ -4,23 +4,81 @@ const vapidKey = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY;
 
 export type FCMTokenResult = { ok: true; token: string } | { ok: false; error: string };
 
-async function ensureMessagingServiceWorker() {
+const PWA_WORKER = /\/sw\.js(?:\?|$)/;
+
+function workerScript(registration: ServiceWorkerRegistration): string {
+  return (
+    registration.active?.scriptURL ||
+    registration.waiting?.scriptURL ||
+    registration.installing?.scriptURL ||
+    ""
+  );
+}
+
+async function findPwaRegistration(): Promise<ServiceWorkerRegistration | null> {
+  const registrations = await navigator.serviceWorker.getRegistrations();
+  return registrations.find((registration) => PWA_WORKER.test(workerScript(registration))) ?? null;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitUntilActive(registration: ServiceWorkerRegistration): Promise<ServiceWorkerRegistration> {
+  const incoming = registration.installing || registration.waiting;
+  if (!incoming || incoming.state === "activated" || incoming.state === "redundant") return registration;
+
+  await Promise.race([
+    new Promise<void>((resolve) => {
+      const onChange = () => {
+        if (incoming.state === "activated" || incoming.state === "redundant") {
+          incoming.removeEventListener("statechange", onChange);
+          resolve();
+        }
+      };
+      incoming.addEventListener("statechange", onChange);
+    }),
+    sleep(5000),
+  ]);
+
+  return (await findPwaRegistration()) ?? registration;
+}
+
+/**
+ * Produção: um único worker (/sw.js) faz cache e push. O Firebase entra via
+ * importScripts, então registrar firebase-messaging-sw.js de novo substituiria
+ * o Workbox no mesmo escopo.
+ * Desenvolvimento: o plugin PWA fica desligado e o worker do FCM é registrado sozinho.
+ */
+async function ensureMessagingServiceWorker(): Promise<ServiceWorkerRegistration> {
   if (!("serviceWorker" in navigator)) {
     throw new Error("Service Worker não suportado");
   }
 
-  try {
-    const existing = await navigator.serviceWorker.getRegistration("/firebase-messaging-sw.js");
-    if (existing) return existing;
-
-    return await navigator.serviceWorker.register("/firebase-messaging-sw.js", {
+  if (process.env.NODE_ENV !== "production") {
+    return navigator.serviceWorker.register("/firebase-messaging-sw.js", {
       scope: "/",
       updateViaCache: "none",
     });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`Falha ao registrar o service worker de notificações: ${msg}`);
   }
+
+  const started = Date.now();
+  while (Date.now() - started < 10000) {
+    const registration = await findPwaRegistration();
+    if (registration) {
+      try {
+        await registration.update();
+      } catch {
+        // O worker atual continua válido se o update falhar (offline, por exemplo).
+      }
+      return waitUntilActive(registration);
+    }
+    await sleep(200);
+  }
+
+  throw new Error(
+    "O service worker do app ainda não está ativo. Recarregue a página e ative as notificações de novo."
+  );
 }
 
 export async function getFCMToken(): Promise<FCMTokenResult> {

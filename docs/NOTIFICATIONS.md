@@ -59,7 +59,7 @@ match /users/{userId} {
 2. Clica em **Ativar** → o navegador pede permissão
 3. Se aceitar, o token FCM é salvo em `users/{uid}.fcmToken`
 4. Quando alguém envia mensagem, a Cloud Function dispara e envia push ao destinatário
-5. O serviço worker `firebase-messaging-sw.js` recebe e exibe a notificação (mesmo com app fechado)
+5. O service worker do app (`/sw.js`) importa o Firebase e exibe a notificação (mesmo com o app fechado). Em desenvolvimento, sem o Workbox, quem faz isso é o `firebase-messaging-sw.js`.
 
 ## Debug – não funcionou?
 
@@ -72,7 +72,7 @@ match /users/{userId} {
 - Abra o console do navegador (F12 → Console)
 - Procure por `[meuchat] getFCMToken failed:`
 - Erros comuns:
-  - **404 em firebase-messaging-sw.js**: confira se a URL do app tem `/firebase-messaging-sw.js` (ex: `https://seu-app.vercel.app/firebase-messaging-sw.js`)
+  - **404 em firebase-messaging-sw.js**: confira se a URL do app tem `/firebase-messaging-sw.js` (ex: `https://seu-app.vercel.app/firebase-messaging-sw.js`). Em produção esse arquivo não é registrado à parte: o `/sw.js` importa ele. Os dois no escopo `/` se substituem.
   - **VAPID inválido**: confirme a chave no Firebase Console e na Vercel
   - **Messaging not supported**: dispositivo/navegador não suporta
 
