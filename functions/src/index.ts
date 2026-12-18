@@ -64,7 +64,12 @@ export const onNewMessage = functions.firestore
         return;
       }
 
-      const body = text.length > 100 ? text.slice(0, 97) + "..." : text;
+      const isAudio = message.type === "audio";
+      const body = isAudio
+        ? "🎤 Mensagem de voz"
+        : text.length > 100
+        ? text.slice(0, 97) + "..."
+        : text;
       // Só `data`. O worker chama showNotification em onBackgroundMessage.
       // `webpush.notification` faz o SDK exibir sozinho (e ignora o handler),
       // e ícone relativo nesse campo é rejeitado pelo FCM.

@@ -73,7 +73,7 @@ function ChatPageContent() {
 
   const { users, loading: usersLoading, lookupByEmail } = useUsers(user?.uid ?? null, participantIds);
 
-  const { messages, error, sendMessage } = useMessages(user ?? null, selectedChatId);
+  const { messages, error, sendMessage, sendAudioMessage } = useMessages(user ?? null, selectedChatId);
 
   useEffect(() => {
     const chatFromUrl = searchParams.get("chat");
@@ -164,6 +164,14 @@ function ChatPageContent() {
       await sendMessage(text);
     } catch (err) {
       console.error("Erro ao enviar mensagem:", err);
+    }
+  };
+
+  const handleSendAudio = async (blob: Blob, durationMs: number) => {
+    try {
+      await sendAudioMessage(blob, durationMs);
+    } catch (err) {
+      console.error("Erro ao enviar áudio:", err);
     }
   };
 
@@ -367,7 +375,13 @@ function ChatPageContent() {
                   </h2>
                 </div>
               }
-              input={<MessageInput onSend={handleSendMessage} disabled={!selectedChatId || !user} />}
+              input={
+                <MessageInput
+                  onSend={handleSendMessage}
+                  onSendAudio={handleSendAudio}
+                  disabled={!selectedChatId || !user}
+                />
+              }
             >
               {error && (
                 <div className="p-3 mx-3 mt-3 rounded-lg bg-red-500/20 text-red-100 text-sm">

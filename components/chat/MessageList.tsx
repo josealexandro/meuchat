@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import type { Message } from "@/types/message";
+import { AudioMessage } from "@/components/chat/AudioMessage";
 
 interface MessageListProps {
   messages: Message[];
@@ -46,9 +47,17 @@ export function MessageList({ messages, currentUserId }: MessageListProps) {
                     {message.displayName || message.userEmail}
                   </p>
                 )}
-                <p className="text-[15px] break-words whitespace-pre-wrap leading-snug">
-                  {message.text}
-                </p>
+                {message.type === "audio" && message.audioUrl ? (
+                  <AudioMessage
+                    src={message.audioUrl}
+                    durationMs={message.audioDurationMs}
+                    isOwn={isOwnMessage}
+                  />
+                ) : (
+                  <p className="text-[15px] break-words whitespace-pre-wrap leading-snug">
+                    {message.text}
+                  </p>
+                )}
                 <div
                   className={`flex items-center gap-1 mt-0.5 text-[10px] ${
                     isOwnMessage ? "text-white/80 justify-end" : "text-white/70 justify-start"
